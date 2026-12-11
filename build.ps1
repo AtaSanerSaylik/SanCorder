@@ -73,9 +73,10 @@ New-Item -ItemType Directory -Force $app, $OutDir | Out-Null
 
 # --------------------------------------------------------------- app
 Step "Publishing SanCorder $Version (self-contained, win-x64)"
+# Every "-x:y" argument is quoted: PowerShell 7 splits unquoted ones when they are passed on through @args.
 Invoke-Dotnet publish $appProj -c Release -r win-x64 --self-contained true `
-    -p:Version=$Version -p:DebugType=none -p:IncludeSourceRevisionInInformationalVersion=false `
-    -o $app --nologo -v:minimal
+    "-p:Version=$Version" "-p:DebugType=none" "-p:IncludeSourceRevisionInInformationalVersion=false" `
+    -o $app --nologo "-v:minimal"
 
 Copy-Item $ffExe $app
 $lic = New-Item -ItemType Directory -Force (Join-Path $app "licenses")
@@ -87,7 +88,7 @@ Copy-Item (Join-Path $ffDir "README.txt") (Join-Path $lic "FFmpeg-README.txt")
 # --------------------------------------------------------------- uninstaller
 Step "Building uninstaller"
 $un = Join-Path $work "uninstaller"
-Invoke-Dotnet build $setupProj -c Release -p:Version=$Version --no-incremental -o $un --nologo -v:minimal
+Invoke-Dotnet build $setupProj -c Release "-p:Version=$Version" --no-incremental -o $un --nologo "-v:minimal"
 Copy-Item (Join-Path $un "SanCorder.Setup.exe") (Join-Path $app "Uninstall SanCorder.exe")
 
 # --------------------------------------------------------------- payload
@@ -108,7 +109,7 @@ finally { $archive.Dispose(); $fs.Dispose() }
 # --------------------------------------------------------------- setup
 Step "Building installer"
 $st = Join-Path $work "setup"
-Invoke-Dotnet build $setupProj -c Release -p:Version=$Version "-p:Payload=$payload" --no-incremental -o $st --nologo -v:minimal
+Invoke-Dotnet build $setupProj -c Release "-p:Version=$Version" "-p:Payload=$payload" --no-incremental -o $st --nologo "-v:minimal"
 $setup = Join-Path $OutDir "SanCorder-Setup-$Version.exe"
 Copy-Item (Join-Path $st "SanCorder.Setup.exe") $setup -Force
 
