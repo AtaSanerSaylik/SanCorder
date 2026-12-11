@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.sancorder; media-src 'self' https://*.sancorder; connect-src 'self' https://*.sancorder; font-src 'self'; worker-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SanCorder</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app" class="app">
+  <aside class="side">
+    <div class="brand">
+      <img src="img/logo.svg" alt="" width="30" height="30">
+      <span class="wordmark">SanCorder</span>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <section class="monitor" id="monitor"></section>
+  </aside>
+  <main class="main" id="main"></main>
+</div>
+<div id="layer"></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

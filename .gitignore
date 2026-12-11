@@ -1,0 +1,27 @@
+# build output
+bin/
+obj/
+artifacts/
+dist/
+
+# downloaded by build.ps1
+_deps/
+
+# local release output and the maintainer's own (Turkish) notes; installers are published on GitHub Releases
+Surumler/
+README.tr.md
+
+# editors and tools
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.claude/
+node_modules/
+*.log
+Thumbs.db
+desktop.ini
+
+# local scratch
+*.unreadable-*

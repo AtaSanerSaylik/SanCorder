@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SanCorder.Setup/SanCorder.Setup.csproj" />
+    <Project Path="src/SanCorder/SanCorder.csproj" />
+  </Folder>
+</Solution>

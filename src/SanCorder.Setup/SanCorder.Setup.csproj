@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Installer for SanCorder. Targets the .NET Framework 4.8 that is part of Windows 10/11,
+    so the setup runs on a clean PC before anything else is installed.
+    build.ps1 builds it twice:
+      without Payload  -> "Uninstall SanCorder.exe", shipped inside the app folder
+      with    Payload  -> SanCorder-Setup.exe (Payload = path to the zipped app folder)
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>SanCorder.Setup</AssemblyName>
+    <RootNamespace>SanCorder.Setup</RootNamespace>
+    <Version>0.2.4</Version>
+    <Product>SanCorder</Product>
+    <Company>SanCorder</Company>
+    <AssemblyTitle>SanCorder Setup</AssemblyTitle>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationIcon>..\SanCorder\Assets\sancorder.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <DebugType>none</DebugType>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="Microsoft.CSharp" />
+    <EmbeddedResource Include="..\SanCorder\Assets\sancorder-256.png" LogicalName="logo.png" />
+    <EmbeddedResource Include="$(Payload)" LogicalName="payload.zip" Condition="'$(Payload)' != ''" />
+  </ItemGroup>
+
+</Project>
