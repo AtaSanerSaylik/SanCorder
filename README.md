@@ -17,8 +17,8 @@
 
 SanCorder keeps the last few minutes of your game in memory. When something good happens you press
 `Alt` + `F10` and those minutes become a clip. Every app you hear is saved on its own audio track,
-your webcam is saved as its own layer, and the editor lets you trim, rebalance and export the clip
-at the size you need. Everything stays on your PC: there is no account, no cloud and no telemetry,
+your webcam is saved as its own layer, and the editor lets you trim, crop, rebalance and export the
+clip at the size you need, or ready for TikTok. Everything stays on your PC: there is no account, no cloud and no telemetry,
 and the app makes no network connections.
 
 The screenshots on this page use a made-up game ("Starfall") and a drawn stand-in for the webcam.
@@ -34,6 +34,7 @@ The screenshots on this page use a made-up game ("Starfall") and a drawn stand-i
 - [The editor](#the-editor)
 - [Editing sound inside a clip](#editing-sound-inside-a-clip)
 - [Trimming](#trimming)
+- [Cropping](#cropping)
 - [Webcam overlay](#webcam-overlay)
 - [Exporting](#exporting)
 - [Gallery](#gallery)
@@ -172,6 +173,18 @@ under it shows the start, the end and the new length, frame-accurate.
 - **Trim** cuts the draft itself (video, every audio track and the webcam layer together) to free disk
   space. **Reset** brings the handles back to the full clip.
 
+## Cropping
+
+![The crop tool in the editor: a 9:16 frame placed over the planet with the rest of the picture dimmed, and the shapes Full, 9:16, 1:1, 4:5, 16:9 and Free with the size in pixels, Cancel and Apply](docs/screenshots/crop.png)
+
+Press **Crop** under the video (or `C`) to choose which part of the picture to keep.
+
+- **Shapes**: 9:16 for phones, 1:1, 4:5, 16:9, or **Free** for any size. **Full** removes the crop.
+- **Drag the frame** to move it and its corners to resize it. The size in pixels is shown next to the shapes.
+- **The webcam has its own place in a crop.** In an upright crop it starts at the top; drag it where you
+  want it. Its place in the uncropped clip doesn't change.
+- **Nothing is cut from the clip.** The crop is applied when you export and can be changed at any time.
+
 ## Webcam overlay
 
 ![The editor with the webcam picture over the game, and the Camera options: show camera, Rounded, Circle or Rectangle shape, and Mirror](docs/screenshots/webcam.png)
@@ -191,18 +204,23 @@ should place it.
 
 ## Exporting
 
-![The Export window: Original, 10 MB, 25 MB, 50 MB, 100 MB or a custom size, the resulting resolution and frame rate, Include the camera, file name and folder](docs/screenshots/export.png)
+![The Export window: TikTok, Original, 10 MB, 25 MB, 50 MB, 100 MB or a custom size, the resulting resolution and frame rate, Include the camera, file name and the folder to save to](docs/screenshots/export.png)
 
+- **TikTok** makes an upright 1080×1920 H.264 MP4 at up to 60 fps with 256 kbps audio. It uses the clip's
+  9:16 crop, or the middle of the picture if there is none. A clip recorded below 60 fps keeps its own
+  frame rate. TikTok doesn't publish a recommended bitrate, so SanCorder encodes for quality, up to 25 Mbps.
 - **Original** keeps the clip's resolution and frame rate at full quality, with 256 kbps audio.
 - **Export to a size**: pick 10, 25, 50 or 100 MB, or type any size. SanCorder works out the resolution,
   frame rate and bitrates that fit, shows them before you export, and encodes in two passes so the file
   lands just under the limit (handy for upload limits on chat apps). Sound gets a fair share of the
   size: 64 to 192 kbps depending on the target.
 - Each track's volume, range edits and fine-tune are mixed in; the webcam layer is added if you want it.
-- **File name and folder** can be changed per export; the default folder is `Videos\SanCorder`.
+- **File name and folder** can be changed for each export; the default folder is `Videos\SanCorder`.
 
-Clips stay as editable drafts inside SanCorder until you export them. After an export the gallery
-item becomes the exported file and the draft is removed, so a clip never takes up space twice.
+Clips stay as editable drafts inside SanCorder until you export them. After an uncropped export the
+gallery item becomes the exported file and the draft is removed, so a clip never takes up space twice.
+A TikTok or cropped export leaves out part of the picture, so the draft stays in the gallery next to the
+exported file until you delete it.
 
 ## Gallery
 

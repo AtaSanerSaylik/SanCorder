@@ -38,7 +38,7 @@ export function createMock(emit) {
   return async (m, p) => {
     await new Promise((r) => setTimeout(r, 30));
     switch (m) {
-      case 'app.init': return { version: '0.2.4', settings: structuredClone(settings), state: { ...state }, presets: [
+      case 'app.init': return { version: '0.2.5', settings: structuredClone(settings), state: { ...state }, presets: [
         { id: 1, resolution: '480', fps: 30, rateControl: 'vbr', bitrateKbps: 2500, quality: 28 },
         { id: 2, resolution: '720', fps: 30, rateControl: 'vbr', bitrateKbps: 5000, quality: 26 },
         { id: 3, resolution: '1080', fps: 30, rateControl: 'vbr', bitrateKbps: 9000, quality: 24 },
@@ -50,7 +50,7 @@ export function createMock(emit) {
       case 'settings.save': Object.assign(settings, structuredClone(p)); return structuredClone(settings);
       case 'library.list': return structuredClone(library);
       case 'item.get': return structuredClone(library.find((x) => x.id === p.id));
-      case 'item.estimate': { const it = library.find((x) => x.id === p.id); const d = it.duration; if (!p.targetMB) return { duration: d, width: 1920, height: 1080, fps: 60, estimatedBytes: it.bytes }; const kb = p.targetMB * 8000 / d; const hh = kb > 6000 ? 1080 : kb > 2500 ? 720 : kb > 1000 ? 540 : 360; return { duration: d, width: Math.round(hh * 16 / 9), height: hh, fps: kb > 3000 ? 60 : 30, estimatedBytes: p.targetMB * 1e6, tooSmall: kb < 300 }; }
+      case 'item.estimate': { const it = library.find((x) => x.id === p.id); const d = it.duration; if (p.preset === 'tiktok') return { duration: d, width: 1080, height: 1920, fps: 60, estimatedBytes: d * 25256e3 / 8, upTo: true, tooLong: d > 600 }; if (!p.targetMB) return { duration: d, width: 1920, height: 1080, fps: 60, estimatedBytes: it.bytes }; const kb = p.targetMB * 8000 / d; const hh = kb > 6000 ? 1080 : kb > 2500 ? 720 : kb > 1000 ? 540 : 360; return { duration: d, width: Math.round(hh * 16 / 9), height: hh, fps: kb > 3000 ? 60 : 30, estimatedBytes: p.targetMB * 1e6, tooSmall: kb < 300 }; }
       case 'audio.sources': return { mics: [{ id: 'a', name: 'Headset Microphone (USB Audio)', isDefault: true }, { id: 'b', name: 'Microphone Array (Built-in)', isDefault: false }], apps: [{ exe: 'starfall.exe', name: 'Starfall', icon: lol, active: true, excluded: false }, { exe: 'huddle.exe', name: 'Huddle', icon: disc, active: true, excluded: false }, { exe: 'tunebox.exe', name: 'Tunebox', icon: icon('#2f9e6a', 'T'), active: false, excluded: true }], levels: levels() };
       case 'audio.levels': return levels();
       case 'windows.list': return [{ hwnd: 1, title: 'Starfall', exe: 'starfall.exe', name: 'Starfall', icon: lol }, { hwnd: 2, title: 'Squad - Huddle', exe: 'huddle.exe', name: 'Huddle', icon: disc }, { hwnd: 3, title: 'Rift Racers', exe: 'riftracers.exe', name: 'Rift Racers', icon: val }];
@@ -58,6 +58,7 @@ export function createMock(emit) {
       case 'target.frame': return shot('#1b2b3a', '#0f1418', '#3fa7d6');
       case 'target.apps': return settings.target.apps.map((a, i) => ({ exe: a.exe, name: a.name, icon: i ? val : lol, open: !i, active: !i }));
       case 'target.forget': settings.target.apps = settings.target.apps.filter((a) => a.exe !== p.exe); emit('settings', structuredClone(settings)); return { ...state };
+      case 'item.update': { const it = library.find((x) => x.id === p.id); if (it) { const { id, tracks, ...rest } = p; Object.assign(it, structuredClone(rest)); } return true; }
       case 'item.peaks': { const it = library.find((x) => x.id === p.id); return (it.tracks || []).map((t, k) => ({ id: t.id, rate: 50, peak: Array.from({ length: Math.round(it.duration * 50) }, (_, i) => Math.abs(Math.sin(i / (17 + k * 9))) * (0.25 + 0.6 * Math.random()) * (k === 2 && i % 900 > 500 ? 0 : 1)) })); }
       case 'item.deleteMany': for (const id of p.ids) { const i = library.findIndex((x) => x.id === id); if (i >= 0) library.splice(i, 1); } emit('library', structuredClone(library)); return p.ids.length;
       case 'item.delete': { const i = library.findIndex((x) => x.id === p.id); if (i >= 0) library.splice(i, 1); emit('library', structuredClone(library)); return true; }

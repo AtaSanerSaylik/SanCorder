@@ -21,6 +21,23 @@ public sealed class ExportOptions
     /// <summary>null = keep quality; otherwise target file size in MB (1 MB = 1,000,000 bytes).</summary>
     public double? TargetMB { get; set; }
     public bool IncludeCam { get; set; } = true;
+    /// <summary>"tiktok" = vertical 1080x1920 for TikTok (see <see cref="TikTok"/>); TargetMB is ignored then.</summary>
+    public string? Preset { get; set; }
+    /// <summary>Crop for this export only (the page sends the middle 9:16 part when a clip has no vertical crop).</summary>
+    public CropInfo? Crop { get; set; }
+}
+
+/// <summary>
+/// TikTok takes MP4 with H.264 (both its recommendation), 23 to 60 fps, 360 to 4096 px a side, up to 4 GB and 10 minutes:
+/// https://developers.tiktok.com/doc/content-posting-api-media-requirements
+/// It publishes no bitrate and re-encodes every upload, so the file should be as clean as is practical: near-transparent
+/// constant quality, with a ceiling that keeps even a 10-minute clip below the size limit.
+/// </summary>
+public static class TikTok
+{
+    public const int Width = 1080, Height = 1920, Crf = 17, MaxKbps = 25000, AudioKbps = 256;
+    /// <summary>60 for anything recorded at 60 or more. Slower sources keep their rate; repeating frames adds nothing.</summary>
+    public static int Fps(double src) => src > 0 ? Math.Clamp((int)Math.Round(src), 23, 60) : 60;
 }
 
 public sealed record CompressPlan(int Width, int Height, int Fps, int VideoKbps, int AudioKbps, bool TooSmall);
@@ -37,7 +54,7 @@ public static class Exporter
         return (tin, tout);
     }
 
-    public static CompressPlan Plan(MediaItem it, double targetMB, double duration, bool hasAudio)
+    public static CompressPlan Plan(int srcW, int srcH, double srcFps, double targetMB, double duration, bool hasAudio)
     {
         double bits = targetMB * 1_000_000 * 8 * 0.965;
         double total = bits / Math.Max(0.5, duration) / 1000.0;
@@ -45,8 +62,8 @@ public static class Exporter
         // hundred kbps barely change the picture. (0.2.2 and earlier went down to 96k for a 2-minute 10 MB clip.)
         int audio = !hasAudio ? 0 : total > 2500 ? 192 : total > 1200 ? 160 : total > 550 ? 128 : total > 300 ? 96 : 64;
         int video = (int)Math.Max(80, total - audio);
-        int srcW = Math.Max(2, it.Width), srcH = Math.Max(2, it.Height);
-        double srcFps = it.Fps > 0 ? it.Fps : 60;
+        srcW = Math.Max(2, srcW); srcH = Math.Max(2, srcH);
+        if (srcFps <= 0) srcFps = 60;
         int fps = (int)Math.Round(Math.Min(srcFps, 60));
         if (fps > 30 && video < 3000) fps = 30;
         int[] heights = { srcH, 1440, 1080, 900, 720, 540, 480, 360, 240 };
@@ -156,16 +173,16 @@ public static class Exporter
         public double Delay;      // seconds of video before cam starts
     }
 
-    private static CamPlan? PlanCam(MediaItem it, int outW, int outH, double tin)
+    private static CamPlan? PlanCam(MediaItem it, CropInfo? crop, int outW, int outH, double tin)
     {
         var c = it.Cam;
         if (c == null || !c.Enabled || it.DraftDir == null) return null;
         var file = Path.Combine(it.DraftDir, c.File);
         if (!System.IO.File.Exists(file)) return null;
         bool circle = c.Shape == "circle";
-        int w = (int)Math.Round(outW * c.W / 2) * 2;
+        int w = (int)Math.Round(outW * (crop?.CamW ?? c.W) / 2) * 2;
         int h = circle ? w : (int)Math.Round(w / Math.Max(0.3, c.Aspect) / 2) * 2;
-        int x = (int)Math.Round(Math.Clamp(c.X, 0, 1) * outW), y = (int)Math.Round(Math.Clamp(c.Y, 0, 1) * outH);
+        int x = (int)Math.Round(Math.Clamp(crop?.CamX ?? c.X, 0, 1) * outW), y = (int)Math.Round(Math.Clamp(crop?.CamY ?? c.Y, 0, 1) * outH);
         x = Math.Clamp(x, 0, Math.Max(0, outW - w)); y = Math.Clamp(y, 0, Math.Max(0, outH - h));
         double camIn = tin - c.Offset;
         var plan = new CamPlan { File = file, W = w, H = h, X = x, Y = y, Circle = circle, Mirror = c.Mirror,
@@ -198,13 +215,24 @@ public static class Exporter
 
     // ------------------------------------------------------------------ export
 
+    /// <summary>
+    /// The typed name without an ".mp4" at the end. Only that: names are full of dots ("..._18.12.2026_21.14") and up to
+    /// 0.2.4 everything after the last one was dropped.
+    /// </summary>
+    public static string BaseName(string? typed, DateTime created)
+    {
+        var n = (typed ?? "").Trim();
+        if (n.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)) n = n[..^4].TrimEnd();
+        return n.Length == 0 ? MediaLibrary.ClipBaseName(created) : Paths.SafeFileName(n);
+    }
+
     public static async Task<string> ExportAsync(MediaItem it, ExportOptions o, AppSettings s, Action<double> progress, CancellationToken ct)
     {
         var (tin, tout) = Range(it);
         double dur = tout - tin;
         var folder = string.IsNullOrWhiteSpace(o.Folder) ? DefaultFolder(s) : o.Folder!;
         Directory.CreateDirectory(folder);
-        var baseName = string.IsNullOrWhiteSpace(o.FileName) ? MediaLibrary.ClipBaseName(it.Created) : Paths.SafeFileName(Path.GetFileNameWithoutExtension(o.FileName!));
+        var baseName = BaseName(o.FileName, it.Created);
         var outPath = Paths.UniqueFile(folder, baseName, ".mp4");
         var tmpOut = Path.Combine(folder, "." + Path.GetFileNameWithoutExtension(outPath) + ".part.mp4");
 
@@ -224,26 +252,45 @@ public static class Exporter
 
         try
         {
-            bool compress = o.TargetMB is > 0;
-            var cam = o.IncludeCam ? PlanCam(it, compress ? 0 : it.Width, compress ? 0 : it.Height, tin) : null;
+            bool tiktok = o.Preset == "tiktok";
+            bool compress = !tiktok && o.TargetMB is > 0;
+            var crop = CropInfo.Clean(o.Crop ?? it.Crop);
+            int picW = it.Width, picH = it.Height;   // the picture after cropping
+            var mods = new List<string>();
+            if (crop != null)
+            {
+                var (cx, cy, cw, ch) = crop.Pixels(it.Width, it.Height);
+                mods.Add($"crop={cw}:{ch}:{cx}:{cy}");
+                picW = cw; picH = ch;
+            }
             bool trimmed = tin > 0.01 || tout < it.Duration - 0.01;
             bool hasAudio = mixWav != null || embeddedAudio;
 
             if (!compress)
             {
                 var args = new List<string>();
-                bool copyVideo = cam == null && !trimmed;
+                int outW = picW, outH = picH;
+                if (tiktok)
+                {
+                    outW = TikTok.Width; outH = TikTok.Height;
+                    // fills the frame whatever comes in; a picture that is already 9:16 loses nothing here
+                    mods.Add($"scale={outW}:{outH}:force_original_aspect_ratio=increase:flags=lanczos,crop={outW}:{outH},setsar=1");
+                    mods.Add($"fps={TikTok.Fps(it.Fps)}");
+                }
+                var cam = o.IncludeCam ? PlanCam(it, crop, outW, outH, tin) : null;
+                bool copyVideo = cam == null && !trimmed && mods.Count == 0;
                 if (!copyVideo) args.AddRange(new[] { "-ss", Inv(tin), "-t", Inv(dur) });
                 args.AddRange(new[] { "-i", videoFile });
                 int nextInput = 1;
                 int audioInput = embeddedAudio ? 0 : -1;
                 if (mixWav != null) { args.AddRange(new[] { "-i", mixWav }); audioInput = nextInput++; }
-                var (filter, vlabel, camInputs) = BuildVideoFilter(cam, it.Width, it.Height, null, ref nextInput);
+                var (filter, vlabel, camInputs) = BuildVideoFilter(cam, mods, ref nextInput);
                 args.InsertRange(args.Count, camInputs);
                 if (filter != null) args.AddRange(new[] { "-filter_complex", filter, "-map", vlabel! });
                 else args.AddRange(new[] { "-map", "0:v:0" });
                 if (copyVideo) args.AddRange(new[] { "-c:v", "copy" });
-                else args.AddRange(HqEncoder(it));
+                else if (tiktok) args.AddRange(TikTokEncoder(TikTok.Fps(it.Fps)));
+                else args.AddRange(HqEncoder(outW, outH, it.Fps));
                 if (audioInput >= 0) args.AddRange(new[] { "-map", $"{audioInput}:a:0?" }.Concat(AacArgs(256)));
                 args.AddRange(new[] { "-t", Inv(dur), "-movflags", "+faststart", tmpOut });
                 var r = await Ffmpeg.RunAsync(args, ct, t => progress(mixWeight + (1 - mixWeight) * Math.Clamp(t / dur, 0, 1)));
@@ -251,8 +298,10 @@ public static class Exporter
             }
             else
             {
-                var plan = Plan(it, o.TargetMB!.Value, dur, hasAudio);
-                cam = o.IncludeCam ? PlanCam(it, plan.Width, plan.Height, tin) : null;
+                var plan = Plan(picW, picH, it.Fps, o.TargetMB!.Value, dur, hasAudio);
+                var cam = o.IncludeCam ? PlanCam(it, crop, plan.Width, plan.Height, tin) : null;
+                mods.Add($"scale={plan.Width}:{plan.Height}:flags=lanczos,setsar=1");
+                mods.Add($"fps={plan.Fps}");
                 var log = Path.Combine(Paths.Temp, "x264-" + Guid.NewGuid().ToString("N"));
                 string preset = dur * plan.Width * plan.Height * plan.Fps < 180.0 * 1280 * 720 * 60 ? "medium" : "fast";
                 int vk = plan.VideoKbps;
@@ -264,7 +313,7 @@ public static class Exporter
                         int nextInput = 1;
                         int audioInput = embeddedAudio ? 0 : -1;
                         if (mixWav != null && pass == 2) { args.AddRange(new[] { "-i", mixWav }); audioInput = nextInput++; }
-                        var (filter, vlabel, camInputs) = BuildVideoFilter(cam, plan.Width, plan.Height, plan.Fps, ref nextInput);
+                        var (filter, vlabel, camInputs) = BuildVideoFilter(cam, mods, ref nextInput);
                         args.AddRange(camInputs);
                         args.AddRange(new[] { "-filter_complex", filter!, "-map", vlabel! });
                         // every video option names the video stream, so none of them reaches the audio encoder
@@ -299,14 +348,12 @@ public static class Exporter
         }
     }
 
-    /// <summary>Builds the -filter_complex graph: optional scale/fps on the main video and the webcam overlay.</summary>
-    private static (string? filter, string? label, List<string> inputs) BuildVideoFilter(CamPlan? cam, int w, int h, int? fps, ref int nextInput)
+    /// <summary>Builds the -filter_complex graph: the given filters (crop, scale, fps) on the main video, then the webcam overlay.</summary>
+    private static (string? filter, string? label, List<string> inputs) BuildVideoFilter(CamPlan? cam, List<string> mods, ref int nextInput)
     {
         var inputs = new List<string>();
         var parts = new List<string>();
         string baseChain = "[0:v:0]";
-        var mods = new List<string>();
-        if (fps != null) { mods.Add($"scale={w}:{h}:flags=lanczos,setsar=1"); mods.Add($"fps={fps}"); }
         if (cam == null && mods.Count == 0) return (null, null, inputs);
 
         if (cam != null)
@@ -340,12 +387,21 @@ public static class Exporter
     /// <summary>Stereo 48 kHz AAC. The mix is float, so it is handed over as is and only rounded once, here.</summary>
     public static string[] AacArgs(int kbps) => new[] { "-c:a", "aac", "-b:a", $"{kbps}k", "-ar", "48000", "-ac", "2" };
 
-    private static IEnumerable<string> HqEncoder(MediaItem it)
+    /// <summary>x264 rather than the GPU: at the same size it keeps visibly more detail, and here nothing is waiting for it.</summary>
+    private static IEnumerable<string> TikTokEncoder(int fps) => new[]
+    {
+        "-c:v", "libx264", "-preset:v", "medium", "-crf:v", TikTok.Crf.ToString(), "-maxrate:v", $"{TikTok.MaxKbps}k", "-bufsize:v", $"{TikTok.MaxKbps * 2}k",
+        "-profile:v", "high", "-level:v", "4.2", "-g:v", (fps * 2).ToString(), "-pix_fmt", "yuv420p",
+    };
+
+    private static IEnumerable<string> HqEncoder(MediaItem it) => HqEncoder(it.Width, it.Height, it.Fps);
+
+    private static IEnumerable<string> HqEncoder(int w, int h, double fps)
     {
         string codec = "h264";
         string fam = Encoders.ResolveFamily("auto", codec);
-        var p = new VideoProfile(fam, codec, Encoders.EncoderName(fam, codec), it.Width, it.Height, (int)Math.Round(it.Fps > 0 ? it.Fps : 60),
-            "quality", 60000, 18, it.Width, it.Height);
+        var p = new VideoProfile(fam, codec, Encoders.EncoderName(fam, codec), w, h, (int)Math.Round(fps > 0 ? fps : 60),
+            "quality", 60000, 18, w, h);
         var a = Encoders.EncoderArgs(p, lowLatency: false, gop: Math.Max(30, p.Fps * 2));
         if (fam is "qsv" or "nvenc" or "amf") a.AddRange(new[] { "-pix_fmt", "nv12" });
         return a;

@@ -170,7 +170,7 @@ function onJob(j) {
   else store.jobs.delete(j.itemId);
   bus.emit('job', j);
   if (store.watchedJobs.has(j.id)) { if (j.state !== 'running') store.watchedJobs.delete(j.id); return; }
-  if (j.state === 'done' && j.kind === 'export') toast(t('x.done'), { action: { label: t('x.show'), run: () => call('item.reveal', { id: j.itemId }) } });
+  if (j.state === 'done' && j.kind === 'export') toast(t('x.done'), { action: { label: t('x.show'), run: () => call('item.reveal', { id: j.resultId || j.itemId }) } });
   else if (j.state === 'done' && j.kind === 'trim') toast(t('e.trimmed'));
   else if (j.state === 'error') toast((j.kind === 'export' ? t('x.failed') : t('err.generic')) + (j.error ? ': ' + j.error : ''), { err: true, ms: 7000 });
 }

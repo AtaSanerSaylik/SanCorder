@@ -5,6 +5,7 @@ import { h, ic, btn, iconBtn, clear, toggle, seg, range, appIcon, tc, bytes, lon
 import { fxPanel } from '../fx.js';
 import { openExport } from '../export.js';
 import { camHandles, bindCamDrag } from '../camdrag.js';
+import { SHAPES, shapeRatio, cropRatio, centerCrop, withCam } from '../crop.js';
 
 const MIN_SEL = 0.5;
 let tuneOpen = false;   // the fine-tune panels stay open or closed across tracks and clips
@@ -34,7 +35,7 @@ export default {
     const delB = iconBtn('trash', t('e.delete'), () => askDelete());
     top.append(delB);
     let exportB = null;
-    if (!isImage) { exportB = btn(t('e.export'), { cls: 'primary', icon: 'export', onClick: () => openExport(item) }); top.append(exportB); }
+    if (!isImage) { exportB = btn(t('e.export'), { cls: 'primary', icon: 'export', onClick: () => { if (cropping) endCrop(true); openExport(item, { pickCrop: () => startCrop('9:16') }); } }); top.append(exportB); }
 
     function askDelete() {
       const box = h('div', { class: 'confirm' }, h('span', null, t(item.keepsFile ? 'e.deleteAskKeep' : 'e.deleteAsk')),
@@ -70,6 +71,10 @@ export default {
     const bigPlay = h('button', { type: 'button', class: 'bigplay', 'aria-label': 'play' }, ic('play', 26));
     stage.append(bigPlay);
     video.addEventListener('error', () => { stage.append(h('div', { class: 'busy' }, ic('warn', 22), h('span', { class: 'muted' }, t('e.missing')))); });
+
+    // picture crop: `cropping` is the frame being edited in the crop tool; item.crop is the one in use
+    let cropping = null;
+    const srcW = () => item.width || video.videoWidth || 1920, srcH = () => item.height || video.videoHeight || 1080;
 
     let duration = item.duration || 0;
     let tin = Math.max(0, item.trimIn || 0);
@@ -143,6 +148,7 @@ export default {
       }
       if (tin > 0) video.currentTime = tin;
       paintTimeline();
+      layout();
     });
     const driftTimer = setInterval(() => { if (!video.paused) syncAudio(false); }, 400);
     onDispose(() => clearInterval(driftTimer));
@@ -167,9 +173,11 @@ export default {
     const tcEl = h('span', { class: 'tc' });
     const fsB = iconBtn('expand', t('e.fullscreen') + ' (F)', () => fullscreen());
     const skipBtn = (sec) => iconBtn(sec < 0 ? 'back5' : 'fwd5', t(sec < 0 ? 'e.back5' : 'e.fwd5') + (sec < 0 ? ' (Shift+←)' : ' (Shift+→)'), () => skip(sec), 'skip');
-    const transport = h('div', { class: 'transport' }, playB, skipBtn(-5), skipBtn(5), tcEl, h('span', { class: 'grow' }), fsB);
+    const cropB = btn(t('e.crop'), { cls: 'sm ghost', icon: 'crop', title: t('e.cropHint'), onClick: () => (cropping ? endCrop(true) : startCrop()) });
+    const transport = h('div', { class: 'transport' }, playB, skipBtn(-5), skipBtn(5), tcEl, h('span', { class: 'grow' }), cropB, fsB);
 
     function fullscreen() {
+      if (cropping) endCrop(true);
       if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
       else stage.requestFullscreen().catch(() => { });
     }
@@ -225,7 +233,8 @@ export default {
     const lanesHead = h('div', { class: 'head' });
     const laneShadeL = h('div', { class: 'shade', style: { left: '0' } }), laneShadeR = h('div', { class: 'shade', style: { right: '0' } });
     const rangeBar = h('div', { class: 'rangebar hidden' });
-    mainCol.append(transport, timeline, lanes, rangeBar, trimRow);
+    const cropBar = h('div', { class: 'cropbar hidden' });
+    mainCol.append(cropBar, transport, timeline, lanes, rangeBar, trimRow);
 
     let strip = null;
     if (item.strip) { strip = new Image(); strip.crossOrigin = 'anonymous'; strip.onload = () => drawStrip(); strip.src = item.strip; }
@@ -253,7 +262,7 @@ export default {
         g.drawImage(strip, fi * fw, 0, fw, fh, i * tw, 0, tw, th);
       }
     }
-    const ro = new ResizeObserver(() => { drawStrip(); paintTimeline(); placeCam(); drawLanes(); });
+    const ro = new ResizeObserver(() => { drawStrip(); paintTimeline(); layout(); drawLanes(); });
     ro.observe(timeline); ro.observe(stage);
     onDispose(() => ro.disconnect());
 
@@ -606,6 +615,8 @@ export default {
     const onKey = (e) => {
       if (e.code === 'Escape' && document.fullscreenElement) { e.preventDefault(); fullscreen(); return; }
       if (e.target.closest('input, textarea, select') || document.getElementById('layer').childElementCount) return;
+      if (cropping && e.code === 'Escape') { e.preventDefault(); endCrop(false); return; }
+      if (cropping && e.code === 'Enter' && !e.target.closest('button')) { e.preventDefault(); endCrop(true); return; }
       if (e.code === 'Space' || e.code === 'KeyK') { e.preventDefault(); togglePlay(); wake(); }
       else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
         e.preventDefault();
@@ -614,6 +625,7 @@ export default {
       else if (e.code === 'KeyI') { tin = Math.min(video.currentTime, tout - MIN_SEL); tin = Math.max(0, tin); paintTimeline(); saveTrim(); }
       else if (e.code === 'KeyO') { tout = Math.max(video.currentTime, tin + MIN_SEL); tout = Math.min(duration, tout); paintTimeline(); saveTrim(); }
       else if (e.code === 'KeyF') fullscreen();
+      else if (e.code === 'KeyC' && !e.ctrlKey) { if (cropping) endCrop(true); else startCrop(); }
       else if (e.code === 'Home') video.currentTime = tin;
       else if (e.code === 'End') video.currentTime = tout;
     };
@@ -805,25 +817,119 @@ export default {
       const camRatio = () => (item.cam.shape === 'circle' ? 1 : Math.max(0.3, item.cam.aspect || 16 / 9));
       bindCamDrag(el, {
         area: () => videoRect(),
-        get: () => ({ x: item.cam.x, y: item.cam.y, w: item.cam.w }),
-        set: (p) => { Object.assign(item.cam, p); placeCam(); },
+        get: () => camSpot(),
+        set: (p) => {
+          if (item.crop) Object.assign(item.crop, { camX: p.x, camY: p.y, camW: p.w }); else Object.assign(item.cam, p);
+          placeCam();
+        },
         ratio: camRatio,
-        onEnd: () => saveCam(),
+        onEnd: () => (item.crop ? saveCrop() : saveCam()),
       });
       return { el, v, clip };
     }
 
+    /** The camera's place in the visible picture: a crop has its own. */
+    function camSpot() {
+      const k = item.crop, c = item.cam;
+      return { x: k?.camX ?? c.x, y: k?.camY ?? c.y, w: k?.camW ?? c.w };
+    }
+
+    /** Where the picture sits on the stage: the cropped part, or all of it while the crop tool is open. */
     function videoRect() {
       const sw = stage.clientWidth, sh = stage.clientHeight;
-      const ar = (item.width && item.height) ? item.width / item.height : 16 / 9;
+      const ar = cropRatio(cropping ? null : item.crop, srcW(), srcH());
       let w = sw, hh = sw / ar;
       if (hh > sh) { hh = sh; w = sh * ar; }
       return { x: (sw - w) / 2, y: (sh - hh) / 2, w, h: hh };
     }
 
+    /** Puts the video, the camera and the crop frame in place. A crop is shown by enlarging the video and clipping the rest. */
+    function layout() {
+      const r = videoRect(), k = cropping ? null : item.crop;
+      if (k) {
+        const w = r.w / k.w, hh = r.h / k.h;
+        Object.assign(video.style, {
+          position: 'absolute', maxWidth: 'none', maxHeight: 'none', objectFit: 'fill',
+          left: r.x - k.x * w + 'px', top: r.y - k.y * hh + 'px', width: w + 'px', height: hh + 'px',
+          clipPath: `inset(${k.y * 100}% ${(1 - k.x - k.w) * 100}% ${(1 - k.y - k.h) * 100}% ${k.x * 100}%)`,
+        });
+      } else Object.assign(video.style, { position: '', maxWidth: '', maxHeight: '', objectFit: '', left: '', top: '', width: '', height: '', clipPath: '' });
+      if (cropping) Object.assign(cropEl.style, { left: r.x + cropping.x * r.w + 'px', top: r.y + cropping.y * r.h + 'px', width: cropping.w * r.w + 'px', height: cropping.h * r.h + 'px' });
+      placeCam();
+    }
+
+    // ---------------------------------------------------------------- crop tool
+    const cropEl = h('div', { class: 'crop-ov vf hidden' }, h('div', { class: 'thirds' }), ...camHandles(), h('span', { class: 'vf2' }));
+    stage.append(cropEl);
+    bindCamDrag(cropEl, {
+      area: () => videoRect(),
+      get: () => ({ x: cropping.x, y: cropping.y, w: cropping.w, h: cropping.h }),
+      set: (p) => {
+        const want = shapeRatio(cropping.aspect);
+        Object.assign(cropping, p);
+        if (want) cropping.h = Math.min(1, (cropping.w * srcW()) / want / srcH());
+        layout(); paintCropSize();
+      },
+      ratio: () => shapeRatio(cropping.aspect),
+      // a third of the largest frame this shape allows, so narrow shapes on very wide screens can still shrink
+      min: () => (shapeRatio(cropping.aspect) ? centerCrop(cropping.aspect, srcW(), srcH()).w / 3 : 0.15),
+      max: 1,
+    });
+    const cropSize = h('span', { class: 'num faint' });
+    function paintCropSize() {
+      const even = (v) => Math.round(v / 2) * 2;
+      cropSize.textContent = `${even(cropping.w * srcW())}×${even(cropping.h * srcH())}`;
+    }
+
+    /** Opens the crop tool on the clip's crop, or on a new frame of the given shape. */
+    function startCrop(shape) {
+      if (cropping) return;
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
+      const cur = item.crop;
+      cropping = cur && (!shape || cur.aspect === shape) ? { ...cur } : centerCrop(shape || '9:16', srcW(), srcH());
+      const shapes = seg([['full', t('e.cropFull')], ...SHAPES.map(([id]) => [id, id]), ['free', t('e.cropFree')]], cropping.aspect, (v) => {
+        if (v === 'full') cropping = { x: 0, y: 0, w: 1, h: 1, aspect: 'full' };
+        else if (v === 'free') cropping = { ...cropping, aspect: 'free' };
+        else cropping = centerCrop(v, srcW(), srcH());
+        layout(); paintCropSize();
+      });
+      clear(cropBar).append(h('span', { class: 'cb-name' }, t('e.crop')), shapes, cropSize,
+        h('div', { class: 'cb-acts' }, btn(t('e.cancel'), { cls: 'sm ghost', onClick: () => endCrop(false) }), btn(t('e.cropDone'), { cls: 'sm primary', icon: 'check', onClick: () => endCrop(true) })));
+      cropBar.classList.remove('hidden');
+      cropEl.classList.remove('hidden');
+      stage.classList.add('cropping');
+      paintCropSize(); layout(); paintCropB();
+    }
+
+    function endCrop(apply) {
+      const next = cropping;
+      cropping = null;
+      cropBar.classList.add('hidden');
+      cropEl.classList.add('hidden');
+      stage.classList.remove('cropping');
+      drawLanes();   // they were hidden, and may never have been drawn if the tool opened with the clip
+      if (apply) {
+        const old = item.crop;
+        if (next.w > 0.999 && next.h > 0.999) item.crop = null;
+        // a camera already placed in this shape stays where it was put; a new shape gets a fresh place for it
+        else if (old && old.aspect === next.aspect && old.camW != null) item.crop = { ...next, camX: old.camX, camY: old.camY, camW: old.camW };
+        else item.crop = withCam(next, item.cam, srcW(), srcH());
+        saveCrop();
+      }
+      layout(); paintCropB();
+    }
+
+    function paintCropB() {
+      const k = item.crop;
+      cropB.lastChild.textContent = k ? `${t('e.crop')} ${k.aspect === 'free' ? t('e.cropFree') : k.aspect}` : t('e.crop');
+      cropB.classList.toggle('ghost', !k && !cropping);
+    }
+    // saved at once: an export started right after reads it on the other side
+    const saveCrop = () => call('item.update', { id, crop: item.crop || null }).catch((e) => toast(e.message, { err: true }));
+
     function placeCam() {
       if (!cam) return;
-      const c = item.cam, r = videoRect();
+      const c = { ...item.cam, ...camSpot() }, r = videoRect();
       cam.el.classList.toggle('off', !c.enabled);
       cam.el.classList.remove('rounded', 'circle', 'rect');
       cam.el.classList.add(c.shape || 'rounded');
@@ -838,7 +944,10 @@ export default {
 
     paintTimeline();
     drawStrip();
-    placeCam();
+    layout();
+    paintCropB();
+    if (store.cropFor === id) startCrop('9:16');
+    store.cropFor = null;
 
     // reflect job state (export progress on the button)
     const offJob = bus.on('job', (j) => {

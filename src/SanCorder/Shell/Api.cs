@@ -321,7 +321,7 @@ public sealed class Api
             width = it.Width, height = it.Height, fps = it.Fps, app = it.App, appExe = it.AppExe, appIcon = it.AppIcon, bytes = it.Bytes,
             filePath = it.FilePath, keepsFile = it.KeepsFile, exports = it.Exports, thumb, strip, video, image, tracks,
             cam = it.Cam == null || cam == null ? null : new { url = cam, it.Cam.Offset, it.Cam.Aspect, it.Cam.Enabled, it.Cam.X, it.Cam.Y, it.Cam.W, it.Cam.Shape, it.Cam.Mirror },
-            trimIn = it.TrimIn, trimOut = it.TrimOut,
+            trimIn = it.TrimIn, trimOut = it.TrimOut, crop = it.Crop,
             baseName = MediaLibrary.ClipBaseName(it.Created),
         };
     }
@@ -369,6 +369,8 @@ public sealed class Api
             it.Cam.Shape = Str(c, "shape", it.Cam.Shape);
             it.Cam.Mirror = Bool(c, "mirror", it.Cam.Mirror);
         }
+        if (p.TryGetProperty("crop", out var cr))
+            it.Crop = cr.ValueKind == JsonValueKind.Object ? CropInfo.Clean(cr.Deserialize<CropInfo>(Json.Options)) : null;
         _lib.Update(it, notify: false);
         return true;
     }
@@ -380,12 +382,20 @@ public sealed class Api
         double dur = tout - tin;
         double mb = Num(p, "targetMB", 0);
         bool hasAudio = it.Type == "clip" ? it.Tracks.Any(t => !t.Mix.Muted) : it.Type == "video";
+        if (Str(p, "preset") == "tiktok")
+        {
+            // constant quality: the real size depends on the footage, so this is the most it can be
+            double max = (TikTok.MaxKbps + (hasAudio ? TikTok.AudioKbps : 0)) * 1000.0 / 8 * dur;
+            return new { duration = dur, width = TikTok.Width, height = TikTok.Height, fps = TikTok.Fps(it.Fps), estimatedBytes = (long)max, upTo = true, tooSmall = false, tooLong = dur > 600 };
+        }
+        var (_, _, w, h) = it.Crop?.Pixels(it.Width, it.Height) ?? (0, 0, it.Width, it.Height);
         if (mb <= 0)
         {
-            double est = it.Type == "clip" ? it.Bytes * (dur / Math.Max(0.1, it.Duration)) : it.Bytes * (dur / Math.Max(0.1, it.Duration));
-            return new { duration = dur, width = it.Width, height = it.Height, fps = Math.Round(it.Fps), estimatedBytes = (long)est, tooSmall = false };
+            double share = w * (double)h / Math.Max(1, it.Width * (double)it.Height);
+            double est = it.Bytes * (dur / Math.Max(0.1, it.Duration)) * share;
+            return new { duration = dur, width = w, height = h, fps = Math.Round(it.Fps), estimatedBytes = (long)est, tooSmall = false };
         }
-        var plan = Exporter.Plan(it, mb, dur, hasAudio);
+        var plan = Exporter.Plan(w, h, it.Fps, mb, dur, hasAudio);
         return new { duration = dur, width = plan.Width, height = plan.Height, fps = plan.Fps, videoKbps = plan.VideoKbps, audioKbps = plan.AudioKbps, estimatedBytes = (long)(mb * 1_000_000), tooSmall = plan.TooSmall };
     }
 
@@ -402,7 +412,10 @@ public sealed class Api
                 EmitJob(job, "running", null, null, force: true);
                 var path = await Exporter.ExportAsync(it, opts, _settings.Current, pr => { job.Progress = pr; EmitJob(job, "running", null, null); }, job.Cts.Token);
                 var rec = new ExportRecord { Path = path, At = DateTime.Now, Bytes = new FileInfo(path).Length };
-                if (it.Type == "clip")
+                string resultId = it.Id;
+                // A cropped export lacks part of the picture, so the clip it came from stays editable next to it.
+                bool cropped = opts.Preset == "tiktok" || CropInfo.Clean(opts.Crop ?? it.Crop) != null;
+                if (it.Type == "clip" && !cropped)
                 {
                     // The exported file becomes the gallery item and the working copy in AppData is removed,
                     // so a saved clip never takes up space twice.
@@ -430,8 +443,9 @@ public sealed class Api
                         Duration = pr.duration, Width = pr.w, Height = pr.h, Fps = pr.fps, App = it.App, AppExe = it.AppExe, AppIcon = it.AppIcon, Bytes = rec.Bytes,
                     };
                     _lib.Add(nit);
+                    resultId = nit.Id;
                 }
-                EmitJob(job, "done", path, null, force: true);
+                EmitJob(job, "done", path, null, force: true, resultId: resultId);
             }
             catch (OperationCanceledException) { EmitJob(job, "canceled", null, null, force: true); }
             catch (Exception ex) { Log.Error("export", ex); EmitJob(job, "error", null, ShortError(ex), force: true); }
@@ -470,12 +484,12 @@ public sealed class Api
         return m.Length > 200 ? m[..200] : m;
     }
 
-    private void EmitJob(Job job, string state, string? result, string? error, bool force = false)
+    private void EmitJob(Job job, string state, string? result, string? error, bool force = false, string? resultId = null)
     {
         var now = DateTime.Now;
         if (!force && (now - job.LastEmit).TotalMilliseconds < 120) return;
         job.LastEmit = now;
-        Emit("job", new { id = job.Id, itemId = job.ItemId, kind = job.Kind, state, progress = job.Progress, result, error });
+        Emit("job", new { id = job.Id, itemId = job.ItemId, kind = job.Kind, state, progress = job.Progress, result, error, resultId });
     }
 
     private void Reveal(string id)

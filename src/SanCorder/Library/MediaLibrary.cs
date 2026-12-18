@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -31,6 +31,50 @@ public sealed class CamInfo
     public bool Mirror { get; set; }
 }
 
+/// <summary>
+/// The part of the picture the user keeps, as fractions of the full frame. Nothing is cut from the draft; exports apply it.
+/// The webcam has its own place inside the crop, so removing the crop brings back the old layout.
+/// </summary>
+public sealed class CropInfo
+{
+    public const double MinSide = 0.1;
+
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double W { get; set; } = 1;
+    public double H { get; set; } = 1;
+    /// <summary>What the editor shows as picked: 9:16, 1:1, 4:5, 16:9 or free.</summary>
+    public string Aspect { get; set; } = "free";
+    public double? CamX { get; set; }
+    public double? CamY { get; set; }
+    public double? CamW { get; set; }
+
+    /// <summary>Values from the page, forced into the frame. Null when nothing is cut away.</summary>
+    public static CropInfo? Clean(CropInfo? c)
+    {
+        if (c == null || !double.IsFinite(c.X + c.Y + c.W + c.H + (c.CamX ?? 0) + (c.CamY ?? 0) + (c.CamW ?? 0))) return null;
+        double w = Math.Clamp(c.W, MinSide, 1), h = Math.Clamp(c.H, MinSide, 1);
+        if (w > 0.999 && h > 0.999) return null;
+        return new CropInfo
+        {
+            W = w, H = h, X = Math.Clamp(c.X, 0, 1 - w), Y = Math.Clamp(c.Y, 0, 1 - h),
+            Aspect = c.Aspect is "9:16" or "1:1" or "4:5" or "16:9" ? c.Aspect : "free",
+            CamX = c.CamX is { } x ? Math.Clamp(x, 0, 1) : null,
+            CamY = c.CamY is { } y ? Math.Clamp(y, 0, 1) : null,
+            CamW = c.CamW is { } cw ? Math.Clamp(cw, 0.06, 0.8) : null,
+        };
+    }
+
+    /// <summary>The crop in source pixels. Everything is even because H.264 stores colour at half resolution.</summary>
+    public (int x, int y, int w, int h) Pixels(int srcW, int srcH)
+    {
+        srcW = Math.Max(2, srcW & ~1); srcH = Math.Max(2, srcH & ~1);
+        int w = Math.Clamp((int)Math.Round(W * srcW / 2) * 2, 2, srcW), h = Math.Clamp((int)Math.Round(H * srcH / 2) * 2, 2, srcH);
+        int x = Math.Clamp((int)Math.Round(X * srcW / 2) * 2, 0, srcW - w), y = Math.Clamp((int)Math.Round(Y * srcH / 2) * 2, 0, srcH - h);
+        return (x, y, w, h);
+    }
+}
+
 public sealed class ExportRecord
 {
     public string Path { get; set; } = "";
@@ -56,6 +100,7 @@ public sealed class MediaItem
     public string? FilePath { get; set; }         // for video/image
     public List<TrackInfo> Tracks { get; set; } = new();
     public CamInfo? Cam { get; set; }
+    public CropInfo? Crop { get; set; }
     public double TrimIn { get; set; }
     public double TrimOut { get; set; }           // 0 = end
     public List<ExportRecord> Exports { get; set; } = new();
@@ -123,6 +168,13 @@ public sealed class MediaLibrary
                 foreach (var f in Directory.GetFiles(dir).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".flac" or ".m4a").OrderBy(f => f))
                     it.Tracks.Add(new TrackInfo { Id = Path.GetFileNameWithoutExtension(f), Kind = i++ == 0 ? "mic" : "app", Name = i == 1 ? "mic" : "Track " + i, File = Path.GetFileName(f) });
                 it.Bytes = Directory.EnumerateFiles(dir).Sum(f => new FileInfo(f).Length);
+                // without a length and a picture size the clip could be played but not exported
+                try
+                {
+                    var pr = System.Threading.Tasks.Task.Run(() => SanCorder.Media.Ffmpeg.ProbeAsync(Path.Combine(dir, "video.mp4"))).GetAwaiter().GetResult();
+                    it.Duration = pr.duration; it.Width = pr.w; it.Height = pr.h; it.Fps = pr.fps;
+                }
+                catch (Exception ex) { Log.Warn("recover probe: " + ex.Message); }
                 lock (_lock) _data.Items.Add(it);
                 n++;
             }
@@ -145,7 +197,7 @@ public sealed class MediaLibrary
                 var ex = it.Exports.LastOrDefault(e => File.Exists(e.Path));
                 if (ex == null || it.DraftDir == null) continue;
                 dirs.Add(it.DraftDir);
-                it.Type = "video"; it.FilePath = ex.Path; it.IsExport = true; it.Folder = null; it.Tracks.Clear(); it.Cam = null;
+                it.Type = "video"; it.FilePath = ex.Path; it.IsExport = true; it.Folder = null; it.Tracks.Clear(); it.Cam = null; it.Crop = null;
                 it.TrimIn = 0; it.TrimOut = 0; it.Bytes = ex.Bytes; it.HasStrip = false; it.Duration = 0; // re-probed by the thumbnail pass
             }
         }
@@ -188,7 +240,7 @@ public sealed class MediaLibrary
                     {
                         // draft vanished: keep the item only if an export still exists
                         var ex = it.Exports.LastOrDefault(e => File.Exists(e.Path));
-                        if (ex != null) { it.Type = "video"; it.FilePath = ex.Path; it.IsExport = true; it.Folder = null; it.Tracks.Clear(); it.Cam = null; }
+                        if (ex != null) { it.Type = "video"; it.FilePath = ex.Path; it.IsExport = true; it.Folder = null; it.Tracks.Clear(); it.Cam = null; it.Crop = null; }
                         else _data.Items.Remove(it);
                         changed = true;
                     }

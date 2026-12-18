@@ -42,6 +42,7 @@ const P = {
   shrink: '<path d="M9 4v3.5A1.5 1.5 0 0 1 7.5 9H4"/><path d="M15 4v3.5A1.5 1.5 0 0 0 16.5 9H20"/><path d="M20 15h-3.5a1.5 1.5 0 0 0-1.5 1.5V20"/><path d="M4 15h3.5A1.5 1.5 0 0 1 9 16.5V20"/>',
   back5: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 8.8"/><path d="M4.5 4.6v4.2h4.2"/><text x="12.4" y="15.4" font-size="8.6" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">5</text>',
   fwd5: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3l2.2 2.1"/><path d="M19.5 4.6v4.2h-4.2"/><text x="11.6" y="15.4" font-size="8.6" font-weight="700" text-anchor="middle" fill="currentColor" stroke="none">5</text>',
+  crop: '<path d="M7 2.8V15a2 2 0 0 0 2 2h12.2"/><path d="M2.8 7H15a2 2 0 0 1 2 2v12.2"/>',
   bolt:'<path d="M13 3.5L5.5 13.5H12l-1 7 7.5-10H12z"/>',
   spark: '<path d="M12 3.5l1.8 5.2 5.2 1.8-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8z"/>',
   headphones: '<path d="M4.5 15v-3a7.5 7.5 0 0 1 15 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.6"/><rect x="16.5" y="14" width="4" height="6" rx="1.6"/>',

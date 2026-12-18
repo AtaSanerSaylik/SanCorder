@@ -268,6 +268,10 @@ const X = {
     's.tl': 'Sol üst', 's.tr': 'Sağ üst', 's.bl': 'Sol alt', 's.br': 'Sağ alt',
     's.sounds': 'Klip kaydedilince ses çal', 's.soundsHint': 'Kayıt başlayıp durduğunda ve ekran görüntüsünde de çalar.', 's.test': 'Dinle',
     's.notifications': 'Ekranda bildirim göster',
+    'e.crop': 'Kadraj', 'e.cropHint': 'Görüntüyü kırp: 9:16, 1:1 ya da serbest (C)', 'e.cropFull': 'Tümü', 'e.cropFree': 'Serbest', 'e.cropDone': 'Uygula',
+    'x.ttAuto': 'Klibe 9:16 kadraj seçmedin, görüntünün ortası alınacak.', 'x.ttPick': 'Kadrajı seç',
+    'x.ttLong': 'TikTok en fazla 10 dakikalık video kabul ediyor. Klibi önce kırp.',
+    'x.keeps': 'Klibin aslı galeride düzenlenebilir olarak kalır.', 'x.where': 'Kaydedilecek yer',
     's.exportNote': 'Dışa aktarılan klip buraya kaydedilir ve SanCorder\'daki çalışma kopyası silinir, böylece aynı klip iki kez yer kaplamaz.',
   },
   en: {
@@ -301,6 +305,10 @@ const X = {
     's.tl': 'Top left', 's.tr': 'Top right', 's.bl': 'Bottom left', 's.br': 'Bottom right',
     's.sounds': 'Play a sound when a clip is saved', 's.soundsHint': 'Also when a recording starts or stops, and for screenshots.', 's.test': 'Play',
     's.notifications': 'Show on-screen notices',
+    'e.crop': 'Crop', 'e.cropHint': 'Crop the picture: 9:16, 1:1 or free (C)', 'e.cropFull': 'Full', 'e.cropFree': 'Free', 'e.cropDone': 'Apply',
+    'x.ttAuto': 'This clip has no 9:16 crop, so the middle of the picture is used.', 'x.ttPick': 'Choose the crop',
+    'x.ttLong': 'TikTok takes videos of up to 10 minutes. Trim the clip first.',
+    'x.keeps': 'The clip itself stays in the gallery and can still be edited.', 'x.where': 'Save to',
     's.exportNote': 'Exported clips are saved here and the working copy inside SanCorder is removed, so a clip never takes up space twice.',
   },
   es: {
@@ -334,6 +342,10 @@ const X = {
     's.tl': 'Arriba a la izquierda', 's.tr': 'Arriba a la derecha', 's.bl': 'Abajo a la izquierda', 's.br': 'Abajo a la derecha',
     's.sounds': 'Reproducir un sonido al guardar un clip', 's.soundsHint': 'También al iniciar o detener una grabación y con las capturas.', 's.test': 'Escuchar',
     's.notifications': 'Mostrar avisos en pantalla',
+    'e.crop': 'Encuadre', 'e.cropHint': 'Recortar la imagen: 9:16, 1:1 o libre (C)', 'e.cropFull': 'Completo', 'e.cropFree': 'Libre', 'e.cropDone': 'Aplicar',
+    'x.ttAuto': 'Este clip no tiene encuadre 9:16, así que se usa el centro de la imagen.', 'x.ttPick': 'Elegir encuadre',
+    'x.ttLong': 'TikTok admite vídeos de hasta 10 minutos. Recorta antes el clip.',
+    'x.keeps': 'El clip original sigue en la galería y se puede editar.', 'x.where': 'Guardar en',
     's.exportNote': 'Los clips exportados se guardan aquí y la copia de trabajo de SanCorder se elimina, así un clip nunca ocupa espacio dos veces.',
   },
 };

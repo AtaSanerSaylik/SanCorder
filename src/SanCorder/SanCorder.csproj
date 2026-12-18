@@ -10,7 +10,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>SanCorder</AssemblyName>
     <RootNamespace>SanCorder</RootNamespace>
-    <Version>0.2.4</Version>
+    <Version>0.2.5</Version>
     <Product>SanCorder</Product>
     <Company>SanCorder</Company>
     <ApplicationManifest>app.manifest</ApplicationManifest>
